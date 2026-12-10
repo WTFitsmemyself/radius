@@ -238,9 +238,9 @@ async function keepAmikaWorking(): Promise<void> {
 }
 
 /**
- * Between full checks: lists the person's Macs, and runs the full check at
- * once if one of their Macs registered a key this Mac's rig does not accept
- * yet. Does nothing before the first full check, or while one runs.
+ * Between full checks: runs the full check at once if one of the person's
+ * Macs registered a key this Mac's rig does not accept yet, then lists their
+ * Macs. Does nothing before the first full check, or while one runs.
  */
 async function checkQuickly(): Promise<void> {
   if (upkeepRunning || quickCheckRunning || !knownName) return
@@ -248,13 +248,19 @@ async function checkQuickly(): Promise<void> {
   if (!token) return
   quickCheckRunning = true
   const epoch = accountEpoch
+  const failed = (what: string) => (error: unknown) => {
+    console.warn(`[amika-access] quick check of ${what} failed:`, error instanceof Error ? error.message : String(error))
+  }
   try {
-    const warn = (what: string) => console.warn(`[amika-access] ${what}`)
-    await addOtherMacs(token, knownName, warn)
-    if (epoch !== accountEpoch || !hostsThisMac()) return
-    if (await amikaHostKeysChanged({ fetch, home: hostHome() }, token)) await keepAmikaWorking()
-  } catch (error) {
-    console.warn('[amika-access] quick check failed:', error instanceof Error ? error.message : String(error))
+    // Keys first, and on their own: a new Mac waiting to be let in must not
+    // wait behind adding Macs, which can take a while for one that is slow to answer.
+    if (hostsThisMac()) {
+      await amikaHostKeysChanged({ fetch, home: hostHome() }, token)
+        .then((changed) => (changed && epoch === accountEpoch ? keepAmikaWorking() : undefined))
+        .catch(failed('keys'))
+    }
+    if (epoch !== accountEpoch) return
+    await addOtherMacs(token, knownName, (what) => console.warn(`[amika-access] ${what}`)).catch(failed('Macs'))
   } finally {
     quickCheckRunning = false
   }
