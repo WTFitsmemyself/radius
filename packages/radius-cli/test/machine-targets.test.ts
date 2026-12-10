@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { buildMoveTargets, formatMoveTargets } from '../src/machine-targets.js'
+import { amikaRigName, buildMoveTargets, formatMoveTargets } from '../src/machine-targets.js'
 import { defaultMachineName, shellQuote, type MachineRecord, type MachineStatus } from '../src/machines.js'
 import type { SshConfigHost } from '../src/ssh-config.js'
 
@@ -54,13 +54,17 @@ test('lists this Mac, Cloud Macs, added Macs, ssh hosts and Amika rigs with what
         { name: 'barn', target: 'amika:barn', host: 'barn', id: 'r1', runtime: 'bare_metal', state: 'running' },
         { name: 'attic', target: 'amika:attic', host: 'attic', id: 'r2', runtime: 'bare_metal', state: 'running' },
         { name: 'shed', target: 'amika:shed', host: 'shed', id: 'r3', runtime: 'bare_metal', state: 'stopped' },
+        { name: 'this-mac', target: 'amika:this-mac', host: 'this-mac', id: 'r4', runtime: 'bare_metal', state: 'running' },
       ],
     },
     quote: shellQuote,
     nameFor: defaultMachineName,
+    thisMacRig: amikaRigName('This-Mac.local'),
   })
 
   assert.deepEqual(report.app, { reachable: true, cloudMacs: true, otherMacs: true })
+  // This Mac's own rig is not somewhere to move to.
+  assert.equal(report.targets.some((target) => target.target === 'amika:this-mac'), false)
   assert.equal(byMachine(report, 'local')?.move, 'ready')
 
   const cloud = byMachine(report, 'Cloud Mac 1')

@@ -88,6 +88,23 @@ export interface MoveTargetsInput {
    * cannot make one.
    */
   nameFor: (target: string, taken: (name: string) => boolean) => string | null
+  /** The rig that stands for this Mac in Amika (see `amikaRigName`): never a place to move to. */
+  thisMacRig?: string | null
+}
+
+/**
+ * The name a Mac's own Amika rig gets from its LocalHostName, as the Radius
+ * app makes it (`amikaHostname` in radius/src/main/lib/remote-macs/amika-host.ts).
+ */
+export function amikaRigName(computerName: string): string {
+  const name = computerName
+    .normalize('NFKD')
+    .toLowerCase()
+    .replace(/\.local$/u, '')
+    .replace(/[^a-z0-9.-]+/gu, '-')
+    .replace(/^[-.]+|[-.]+$/gu, '')
+    .slice(0, 48)
+  return name || 'mac'
 }
 
 function isStatus(machine: MachineRecord | MachineStatus): machine is MachineStatus {
@@ -325,7 +342,7 @@ export function buildMoveTargets(input: MoveTargetsInput): MoveTargetsReport {
   }
 
   for (const rig of rigs) {
-    if (addedTargets.has(rig.target)) continue
+    if (addedTargets.has(rig.target) || rig.name === input.thisMacRig) continue
     const running = !rig.state || /^(running|ready|active|online)$/iu.test(rig.state)
     const name = quote(rig.target)
     // Saved under this name; without one, switch_workspace also takes the `amika:<rig>` target.

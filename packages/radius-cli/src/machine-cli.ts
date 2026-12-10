@@ -5,7 +5,7 @@ import { createInterface } from 'node:readline'
 
 import { discoverInstances, requestInstance, RadiusCliError, selectInstance } from './client.js'
 import { machineId } from './machine-identity.js'
-import { buildMoveTargets, formatMoveTargets, type MoveTargetsReport } from './machine-targets.js'
+import { amikaRigName, buildMoveTargets, formatMoveTargets, type MoveTargetsReport } from './machine-targets.js'
 import {
   addMachine,
   defaultMachineName,
@@ -232,6 +232,17 @@ async function askAppForMachines(selector: string | undefined): Promise<RadiusAp
   }
 }
 
+/** This Mac's own rig in Amika, named as the Radius app names it from LocalHostName. */
+function thisMacRig(): string {
+  try {
+    const name = execFileSync('/usr/sbin/scutil', ['--get', 'LocalHostName'], { encoding: 'utf8', timeout: 5_000 }).trim()
+    if (name) return amikaRigName(name)
+  } catch {
+    // Fall back to the host name, as the app does.
+  }
+  return amikaRigName(hostname())
+}
+
 export async function gatherMoveTargets(options: { check: boolean; amika: boolean; instance?: string }): Promise<MoveTargetsReport> {
   const [app, machines] = await Promise.all([
     askAppForMachines(options.instance),
@@ -242,6 +253,7 @@ export async function gatherMoveTargets(options: { check: boolean; amika: boolea
     app,
     machines,
     nameFor: defaultMachineName,
+    thisMacRig: options.amika ? thisMacRig() : null,
     quote: shellQuote,
     sshHosts: listSshConfigHosts(),
   })
