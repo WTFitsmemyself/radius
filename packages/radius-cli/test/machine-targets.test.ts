@@ -39,6 +39,8 @@ test('lists this Mac, Cloud Macs, added Macs, ssh hosts and Amika rigs with what
         { name: 'studio', kind: 'machine', target: 'studio' },
         { name: 'mini', kind: 'ssh_host', target: 'mini' },
         { name: 'lab', kind: 'machine', target: 'me@lab.example.com' },
+        // RADIUS_CLAUDE_REMOTE_HOSTS=local=…: the tool reads "local" as this Mac, so list it by target.
+        { name: 'local', kind: 'machine', target: 'me@elsewhere.lan' },
       ],
     },
     machines: [
@@ -47,7 +49,7 @@ test('lists this Mac, Cloud Macs, added Macs, ssh hosts and Amika rigs with what
       // A saved Mac already called what the next rig would be.
       record({ name: 'attic', target: 'attic.lan', machineId: 'm-3', hostname: 'attic.local' }),
     ],
-    sshHosts: [sshHost('studio'), sshHost('mini'), sshHost('github.com', { gitOnly: true }), sshHost('box', { hostname: null })],
+    sshHosts: [sshHost('studio'), sshHost('mini'), sshHost('cloud'), sshHost('github.com', { gitOnly: true }), sshHost('box', { hostname: null })],
     amika: {
       available: true,
       rigs: [
@@ -102,6 +104,13 @@ test('lists this Mac, Cloud Macs, added Macs, ssh hosts and Amika rigs with what
   assert.equal(lab?.kind, 'machine')
   assert.equal(lab?.added, false)
   assert.equal(lab?.move, 'ready')
+  assert.equal(report.targets.filter((target) => target.machine === 'local').length, 1)
+  assert.equal(byMachine(report, 'me@elsewhere.lan')?.kind, 'machine')
+  // An ssh alias the tool would read as a Cloud Mac is added under another name first.
+  const cloudAlias = report.targets.find((target) => target.kind === 'ssh_host' && target.target === 'cloud')
+  assert.equal(cloudAlias?.machine, 'cloud-2')
+  assert.equal(cloudAlias?.move, 'setup')
+  assert.deepEqual(cloudAlias?.setup, ['radius machine add cloud --name cloud-2 --without-radius --json'])
 
   // The app offers mini to switch_workspace: the first move adds it.
   const mini = byMachine(report, 'mini')

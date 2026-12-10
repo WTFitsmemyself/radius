@@ -128,6 +128,18 @@ function radiusAppOf(state: MachineState | null, record: MachineRecord): RadiusA
   }
 }
 
+/**
+ * True for a name switch_workspace reads as something other than a remote
+ * host: "local" (this Mac) and the Cloud Mac aliases (`parseCloudMacAlias` in
+ * radius/src/main/lib/remote-macs/host.ts). A host listed under one is moved
+ * to by its target instead, which the tool also matches.
+ */
+export function isShadowedMachineName(name: string): boolean {
+  if (name === 'local') return true
+  const normalized = name.trim().toLowerCase().replace(/[\s_-]+/gu, ' ')
+  return ['cloud mac', 'cloud', 'new cloud mac', 'new cloud'].includes(normalized)
+}
+
 /** The host part of an ssh destination: what `ssh-keygen -R` takes. */
 function sshHostOf(target: string): string {
   const withoutScheme = target.startsWith('ssh://') ? target.slice('ssh://'.length) : target
@@ -318,7 +330,7 @@ export function buildMoveTargets(input: MoveTargetsInput): MoveTargetsReport {
   for (const host of app?.hosts ?? []) {
     if (host.kind !== 'machine' || savedNames.has(host.name) || addedTargets.has(host.target)) continue
     targets.push({
-      machine: host.name,
+      machine: isShadowedMachineName(host.name) ? host.target : host.name,
       kind: 'machine',
       via: host.target.startsWith(AMIKA_PREFIX) ? 'amika' : 'ssh',
       target: host.target,
@@ -336,7 +348,7 @@ export function buildMoveTargets(input: MoveTargetsInput): MoveTargetsReport {
   // Names a target not added yet would be saved under: never one already saved, nor one handed out above.
   const reserved = new Set([...savedNames, ...targets.map((target) => target.machine)])
   const reserveName = (target: string): string | null => {
-    const name = input.nameFor(target, (candidate) => reserved.has(candidate))
+    const name = input.nameFor(target, (candidate) => reserved.has(candidate) || isShadowedMachineName(candidate))
     if (name) reserved.add(name)
     return name
   }
@@ -378,7 +390,8 @@ export function buildMoveTargets(input: MoveTargetsInput): MoveTargetsReport {
     if (host.gitOnly || host.alias.toLowerCase().endsWith('.amika') || addedTargets.has(host.alias)) continue
     const where = [host.user, host.hostname].filter(Boolean).join('@')
     const alias = quote(host.alias)
-    const movable = isOffered(host.alias)
+    // A host called "cloud" is moved to only once it is saved under another name.
+    const movable = isOffered(host.alias) && !isShadowedMachineName(host.alias)
     const savedAs = reserveName(host.alias)
     const nameFlag = savedAs ? ` --name ${quote(savedAs)}` : ''
     targets.push({
