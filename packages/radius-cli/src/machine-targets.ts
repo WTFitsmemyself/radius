@@ -82,6 +82,12 @@ export interface MoveTargetsInput {
   amika: AmikaRigListing | null
   /** `shellQuote` from machines.ts, passed in so this file stays pure. */
   quote: (value: string) => string
+  /**
+   * The name `radius machine add <target>` would save it under, given the
+   * Macs already saved (`defaultMachineName` from machines.ts); null when it
+   * cannot make one.
+   */
+  nameFor: (target: string, taken: (name: string) => boolean) => string | null
 }
 
 function isStatus(machine: MachineRecord | MachineStatus): machine is MachineStatus {
@@ -105,14 +111,30 @@ function radiusAppOf(state: MachineState | null, record: MachineRecord): RadiusA
   }
 }
 
-function machineTarget(machine: MachineRecord | MachineStatus, quote: (value: string) => string, rigState: string | null): MoveTarget {
+/** The host part of an ssh destination: what `ssh-keygen -R` takes. */
+function sshHostOf(target: string): string {
+  const withoutScheme = target.startsWith('ssh://') ? target.slice('ssh://'.length) : target
+  const host = withoutScheme.slice(withoutScheme.lastIndexOf('@') + 1)
+  const port = /^(.*):(\d+)$/u.exec(host)
+  return port ? `[${port[1]}]:${port[2]}` : host
+}
+
+function machineTarget(
+  machine: MachineRecord | MachineStatus,
+  quote: (value: string) => string,
+  rigState: string | null,
+  sshHostName: string | null,
+): MoveTarget {
   const status = isStatus(machine) ? machine : null
   const state = status?.state ?? null
   const via = machine.target.startsWith(AMIKA_PREFIX) ? 'amika' : 'ssh'
   const name = quote(machine.name)
   const radiusApp = radiusAppOf(state, machine)
-  const installRadius = radiusApp === 'missing' || radiusApp === 'outdated'
+  // Re-adding a Mac whose Radius answers only refreshes the entry: an outdated one is replaced with update.
+  const installRadius = radiusApp === 'missing'
     ? [`radius machine add ${quote(machine.target)} --name ${name} --install --json`, `radius --on ${name} app status --launch --json`]
+    : radiusApp === 'outdated'
+      ? [`radius machine update ${name} --json`, `radius --on ${name} app status --launch --json`]
     : radiusApp === 'not_running' || radiusApp === 'unchecked'
       ? [`radius --on ${name} app status --launch --json`]
       : []
@@ -140,13 +162,29 @@ function machineTarget(machine: MachineRecord | MachineStatus, quote: (value: st
       // A move needs only the connection: the session brings its own pinned agent runtime.
       return { ...base, move: 'ready', note: `Added Mac (${who}) reached with ${where}. ${status?.reason ?? 'Radius is running there.'}` }
     case 'needs_login':
+      // Amika signs in with its own command, or with the sign-in the Radius app renews.
+      return via === 'amika'
+        ? {
+            ...base,
+            move: 'needs_person',
+            person: 'amika auth login',
+            note: `The Amika sign-in has lapsed. Opening Radius on this Mac signed in renews it; otherwise a person runs \`amika auth login\`.`,
+          }
+        : {
+            ...base,
+            move: 'needs_person',
+            person: `radius machine login ${name}`,
+            note: `ssh needs a password, a code or a host key typed by a person before anything reaches ${machine.name}.`,
+          }
+    case 'host_key_changed': {
+      const host = quote(sshHostName ?? sshHostOf(machine.target))
       return {
         ...base,
         move: 'needs_person',
-        person: `radius machine login ${name}`,
-        note: `${where} needs a password, a code or a host key typed by a person before anything reaches ${machine.name}.`,
+        person: `ssh-keygen -R ${host} && radius machine login ${name}`,
+        note: `${status?.reason ?? 'The Mac answers with a different host key.'} A person checks the new key belongs to their Mac, removes the old one, and logs in again to accept it. Nothing is sent there until then.`,
       }
-    case 'host_key_changed':
+    }
     case 'identity_changed':
       return {
         ...base,
@@ -251,18 +289,50 @@ export function buildMoveTargets(input: MoveTargetsInput): MoveTargetsReport {
   const rigState = (target: string) => rigs.find((rig) => rig.target === target)?.state ?? null
   const addedTargets = new Set(input.machines.map((machine) => machine.target))
   for (const machine of input.machines) {
-    const entry = machineTarget(machine, quote, machine.target.startsWith(AMIKA_PREFIX) ? rigState(machine.target) : null)
+    const sshHostName = input.sshHosts.find((host) => host.alias === machine.target)?.hostname ?? null
+    const entry = machineTarget(machine, quote, machine.target.startsWith(AMIKA_PREFIX) ? rigState(machine.target) : null, sshHostName)
     // The same key order as every other entry, for whoever reads the JSON.
     const { machine: name, kind, via, target, added, move, radiusApp, state, note, setup, installRadius, person } = entry
     targets.push({ machine: name, kind, via, target, added, move, radiusApp, state, note, setup, installRadius, person })
+  }
+
+  // Macs the app was told about with RADIUS_CLAUDE_REMOTE_HOSTS: switch_workspace takes them, nothing here saved them.
+  const savedNames = new Set(input.machines.map((machine) => machine.name))
+  for (const host of app?.hosts ?? []) {
+    if (host.kind !== 'machine' || savedNames.has(host.name) || addedTargets.has(host.target)) continue
+    targets.push({
+      machine: host.name,
+      kind: 'machine',
+      via: host.target.startsWith(AMIKA_PREFIX) ? 'amika' : 'ssh',
+      target: host.target,
+      added: false,
+      move: 'ready',
+      radiusApp: 'unchecked',
+      state: null,
+      note: 'Named in RADIUS_CLAUDE_REMOTE_HOSTS for the Radius app; not added with radius machine add.',
+      setup: [],
+      installRadius: [],
+      person: null,
+    })
+  }
+
+  // Names a target not added yet would be saved under: never one already saved, nor one handed out above.
+  const reserved = new Set([...savedNames, ...targets.map((target) => target.machine)])
+  const reserveName = (target: string): string | null => {
+    const name = input.nameFor(target, (candidate) => reserved.has(candidate))
+    if (name) reserved.add(name)
+    return name
   }
 
   for (const rig of rigs) {
     if (addedTargets.has(rig.target)) continue
     const running = !rig.state || /^(running|ready|active|online)$/iu.test(rig.state)
     const name = quote(rig.target)
+    // Saved under this name; without one, switch_workspace also takes the `amika:<rig>` target.
+    const savedAs = reserveName(rig.target)
+    const nameFlag = savedAs ? ` --name ${quote(savedAs)}` : ''
     targets.push({
-      machine: rig.name,
+      machine: savedAs ?? rig.target,
       kind: 'amika_rig',
       via: 'amika',
       target: rig.target,
@@ -273,8 +343,11 @@ export function buildMoveTargets(input: MoveTargetsInput): MoveTargetsReport {
       note: running
         ? `Amika rig${rig.host ? ` on ${rig.host}` : ''}, not added here yet. A Mac signed in to Radius is added automatically within a few minutes; add it now to move at once.`
         : `Amika rig${rig.host ? ` on ${rig.host}` : ''} is ${rig.state}: start it in Amika (or open Radius on that Mac) first.`,
-      setup: running ? [`radius machine add ${name} --json`] : [],
-      installRadius: [`radius machine add ${name} --install --json`, `radius --on ${quote(rig.name)} app status --launch --json`],
+      setup: running ? [`radius machine add ${name}${nameFlag} --without-radius --json`] : [],
+      installRadius: [
+        `radius machine add ${name}${nameFlag} --install --json`,
+        `radius --on ${savedAs ? quote(savedAs) : '<name from the add result>'} app status --launch --json`,
+      ],
       person: null,
     })
   }
@@ -289,8 +362,11 @@ export function buildMoveTargets(input: MoveTargetsInput): MoveTargetsReport {
     const where = [host.user, host.hostname].filter(Boolean).join('@')
     const alias = quote(host.alias)
     const movable = isOffered(host.alias)
+    const savedAs = reserveName(host.alias)
+    const nameFlag = savedAs ? ` --name ${quote(savedAs)}` : ''
     targets.push({
-      machine: host.alias,
+      // The app finds an offered host by its alias; one added first by the name it is saved under.
+      machine: movable ? host.alias : savedAs ?? host.alias,
       kind: 'ssh_host',
       via: 'ssh',
       target: host.alias,
@@ -299,8 +375,11 @@ export function buildMoveTargets(input: MoveTargetsInput): MoveTargetsReport {
       radiusApp: 'unchecked',
       state: null,
       note: `In the ssh config${where ? ` (${where})` : ''}, not added yet. Needs ssh key login; nothing has to be installed there for a session to move.${movable ? ' The first move adds it.' : ' Add it first, then move.'}`,
-      setup: movable ? [] : [`radius machine add ${alias} --without-radius --json`],
-      installRadius: [`radius machine add ${alias} --install --json`, `radius --on <name from the add result> app status --launch --json`],
+      setup: movable ? [] : [`radius machine add ${alias}${nameFlag} --without-radius --json`],
+      installRadius: [
+        `radius machine add ${alias}${nameFlag} --install --json`,
+        `radius --on ${savedAs ? quote(savedAs) : '<name from the add result>'} app status --launch --json`,
+      ],
       person: null,
     })
   }

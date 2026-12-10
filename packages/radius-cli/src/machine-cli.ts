@@ -8,6 +8,7 @@ import { machineId } from './machine-identity.js'
 import { buildMoveTargets, formatMoveTargets, type MoveTargetsReport } from './machine-targets.js'
 import {
   addMachine,
+  defaultMachineName,
   findMachine,
   assertSavedMachine,
   installOnMachine,
@@ -240,6 +241,7 @@ export async function gatherMoveTargets(options: { check: boolean; amika: boolea
     amika: options.amika ? listAmikaRigs() : null,
     app,
     machines,
+    nameFor: defaultMachineName,
     quote: shellQuote,
     sshHosts: listSshConfigHosts(),
   })

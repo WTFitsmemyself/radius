@@ -40,7 +40,7 @@ Each entry in `targets` has:
   ```
 
   Run the installer by hand with `radius app install-script | ssh <host> sh -s`.
-- **Amika Mac:** it already runs a signed-in Radius, and Radius adds it here by itself within a few minutes. To use it at once, run its `setup` (`radius machine add amika:<rig> --json`). When Amika needs a sign-in, `amika.command` says what to run.
+- **Amika Mac:** it already runs a signed-in Radius, and Radius adds it here by itself within a few minutes. To use it at once, run its `setup` (`radius machine add amika:<rig> --name <machine> --without-radius --json`), then move to its `machine`. When Amika needs a sign-in, `amika.command` (or an added Mac's `person`) says what to run; opening Radius on this Mac signed in also renews it.
 - **Added Mac that needs a person** (`needs_login`, `host_key_changed`, `identity_changed`): do not work around it. Give the person the `person` command, stop, and check again with `radius machine targets --check --json` once they say it is done.
 - Every `radius machine` failure prints one JSON error; when `error.details.command` is present, it is the line a person runs. Exit status `6` is a machine failure, `3` an unknown machine name.
 
