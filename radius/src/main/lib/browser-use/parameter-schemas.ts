@@ -45,10 +45,13 @@ export const BrowserTabsParams: JsonSchema = {
   type: 'object',
   additionalProperties: false,
   properties: {
-    service: {
+    site: {
       type: 'string',
-      enum: ['email'],
-      description: 'For email tasks, also return previously verified email accounts on the current browser profile.',
+      description: 'Exact hostname, such as example.com. Include remembered visits and verified accounts for that host.',
+    },
+    includeRememberedSites: {
+      type: 'boolean',
+      description: 'Include recently used sites and their verified accounts on this profile when the hostname is unknown.',
     },
   },
 }

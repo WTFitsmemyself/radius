@@ -166,8 +166,8 @@ test('trace recorder digests browser turns and skips non-browser turns', async (
       }),
       makeToolCompletedEvent('turn-rec-1', {
         toolName: 'browser_tabs',
-        args: { service: 'email' },
-        result: { previouslyVerifiedEmailAccounts: [{ accountLabel: 'work@example.com' }] },
+        args: { site: 'example.com' },
+        result: { rememberedSites: [{ accounts: [{ accountLabel: 'work@example.com' }] }] },
       }),
       makeToolCompletedEvent('turn-rec-1', {
         toolName: 'Read',
