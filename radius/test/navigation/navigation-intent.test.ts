@@ -155,6 +155,37 @@ test('numbers that are not an IPv4 address are still searched', () => {
   }
 })
 
+test('localhost and *.localhost go to http, with or without a port', () => {
+  for (const input of [
+    'localhost',
+    'localhost/',
+    'localhost:3000',
+    'localhost:3000/path?q=1#top',
+    'LOCALHOST:8080',
+    'app.localhost:5173',
+  ]) {
+    const intent = classifyNavigationInput(input)
+    assert.equal(intent.reason, 'hostname', input)
+    assert.equal(intent.url, `http://${input}`)
+    assert.equal(intent.direct, true)
+  }
+})
+
+test('look-alikes of localhost are not local addresses', () => {
+  assert.equal(classifyNavigationInput('localhost.com').url, 'https://localhost.com')
+  assert.equal(classifyNavigationInput('localhostfoo').reason, 'search')
+  assert.notEqual(classifyNavigationInput('mylocalhost:3000').url, 'http://mylocalhost:3000')
+})
+
+test('a port above 65535 is searched instead of opening an invalid address', () => {
+  for (const input of ['localhost:99999', 'example.com:99999', '10.0.0.10:99999']) {
+    const intent = classifyNavigationInput(input)
+    assert.equal(intent.reason, 'search', input)
+    assert.equal(intent.direct, false, input)
+  }
+  assert.equal(classifyNavigationInput('example.com:65535').url, 'https://example.com:65535')
+})
+
 test('real schemes are not mistaken for host:port input', () => {
   for (const input of [
     'mailto:a@b.com',

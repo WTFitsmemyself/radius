@@ -254,6 +254,12 @@ function hasIpv4Host(input: string): boolean {
   }
 }
 
+// `localhost` and `*.localhost` (Chrome resolves both to this machine), with an
+// optional port. Without this, `localhost:3000` reads as a `localhost:` scheme.
+function isLocalhostInput(input: string): boolean {
+  return !/\s/.test(input) && /^(?:[a-z\d-]+\.)*localhost(?::\d{1,5})?(?=[/?#]|$)/i.test(input)
+}
+
 function hasDottedHost(input: string): boolean {
   if (/\s/.test(input)) return false
 
@@ -301,6 +307,26 @@ export function classifyNavigationInput(
     }
   }
 
+  // Local dev servers serve plain http, as in Chrome. A port above 65535
+  // cannot open, so that input is searched instead.
+  if (isLocalhostInput(input)) {
+    const url = `http://${input}`
+    if (URL.canParse(url)) {
+      return {
+        input,
+        url,
+        direct: true,
+        reason: 'hostname',
+      }
+    }
+    return {
+      input,
+      url: buildSearchUrl(input, options.searchProvider),
+      direct: false,
+      reason: 'search',
+    }
+  }
+
   if (hasExplicitScheme(input) && !isHostWithPort(input)) {
     return {
       input,
@@ -321,7 +347,8 @@ export function classifyNavigationInput(
     }
   }
 
-  if (hasDottedHost(input)) {
+  // Only a destination that can open: `example.com:99999` has no valid port.
+  if (hasDottedHost(input) && URL.canParse(`https://${input}`)) {
     return {
       input,
       url: `https://${input}`,
