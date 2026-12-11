@@ -232,13 +232,22 @@ function hasExplicitScheme(input: string): boolean {
   return /^[a-z][a-z\d+\-.]*:/i.test(input)
 }
 
+/**
+ * `host:port` input: a numeric port of any length, so the URL parser (not this
+ * pattern) decides whether the port is valid. `example.com:8080` is a host, not
+ * an `example.com:` scheme.
+ */
+export function looksLikeHostWithPort(input: string): boolean {
+  return /^[^\s/:?#]+:\d+(?=[/?#]|$)/.test(input)
+}
+
 function isHostWithPort(input: string): boolean {
-  return /^[^\s/:?#]+:\d{1,5}(?=[/?#]|$)/.test(input) && hasDottedHost(input)
+  return looksLikeHostWithPort(input) && hasDottedHost(input)
 }
 
 function hasIpv4Host(input: string): boolean {
   if (/\s/.test(input)) return false
-  const match = /^((?:\d{1,3}\.){3}\d{1,3})(?::\d{1,5})?(?=[/?#]|$)/.exec(input)
+  const match = /^((?:\d{1,3}\.){3}\d{1,3})(?::\d+)?(?=[/?#]|$)/.exec(input)
   if (!match) return false
   const host = match[1]
   // A part with a leading zero is read as octal by the URL parser (`099` is
@@ -257,7 +266,7 @@ function hasIpv4Host(input: string): boolean {
 // `localhost` and `*.localhost` (Chrome resolves both to this machine), with an
 // optional port. Without this, `localhost:3000` reads as a `localhost:` scheme.
 function isLocalhostInput(input: string): boolean {
-  return !/\s/.test(input) && /^(?:[a-z\d-]+\.)*localhost(?::\d{1,5})?(?=[/?#]|$)/i.test(input)
+  return !/\s/.test(input) && /^(?:[a-z\d-]+\.)*localhost(?::\d+)?(?=[/?#]|$)/i.test(input)
 }
 
 function hasDottedHost(input: string): boolean {
