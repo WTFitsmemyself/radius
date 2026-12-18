@@ -317,6 +317,17 @@ function mergeArchivedWorkspaces(
     .sort((first, second) => second.archivedAt - first.archivedAt)
 }
 
+/** The saved entry stays; only the folder's absence is reported to the UI.
+ * shortcut: worktree checkouts may legitimately not exist yet while they are
+ * created, so only plain projects are flagged here; a chat in a worktree whose
+ * folder is gone still refuses its send with the reason. */
+function markMissingFolder(
+  record: BrowserShellRecentWorkspaceRecord,
+): BrowserShellRecentWorkspaceRecord {
+  if (record.kind === 'worktree') return record
+  return existsSync(record.path) ? record : { ...record, missing: true }
+}
+
 function response(): BrowserShellRecentWorkspacesResponse {
   const state = readRecentWorkspacesState()
   const worktrees = listRadiusWorktrees().worktrees
@@ -326,7 +337,7 @@ function response(): BrowserShellRecentWorkspacesResponse {
       state.recentWorkspaces,
       worktrees,
       state.archivedWorkspaces,
-    ),
+    ).map(markMissingFolder),
     archivedWorkspaces: mergeArchivedWorkspaces(state.archivedWorkspaces, worktrees),
   }
 }
