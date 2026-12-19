@@ -544,6 +544,38 @@ test('archiving a permanent worktree moves it to history without deleting it', a
   })
 })
 
+test('a recent entry replaced by a file is missing, and a restored folder clears the flag', async () => {
+  await withRadiusHome('missing-folder-restored', (radiusHome) => {
+    const restoredPath = mkdtempSync(path.join(radiusHome, 'restored-project-'))
+    const replacedPath = path.join(radiusHome, 'replaced-project')
+    mkdirSync(replacedPath)
+    recordRecentWorkspaceOpen({ path: restoredPath, name: 'Restored', kind: 'project' })
+    recordRecentWorkspaceOpen({ path: replacedPath, name: 'Replaced', kind: 'project' })
+    assert.equal(
+      listRecentWorkspaces().recentWorkspaces.find((entry) => entry.path === restoredPath)?.missing,
+      undefined,
+    )
+
+    rmSync(replacedPath, { recursive: true })
+    writeFileSync(replacedPath, 'not a folder\n', 'utf8')
+    assert.equal(
+      listRecentWorkspaces().recentWorkspaces.find((entry) => entry.path === replacedPath)?.missing,
+      true,
+    )
+
+    rmSync(restoredPath, { recursive: true })
+    assert.equal(
+      listRecentWorkspaces().recentWorkspaces.find((entry) => entry.path === restoredPath)?.missing,
+      true,
+    )
+    mkdirSync(restoredPath)
+    assert.equal(
+      listRecentWorkspaces().recentWorkspaces.find((entry) => entry.path === restoredPath)?.missing,
+      undefined,
+    )
+  })
+})
+
 test('a recent entry whose folder was deleted is marked missing and kept', async () => {
   await withRadiusHome('missing-folder', (radiusHome) => {
     const projectPath = mkdtempSync(path.join(radiusHome, 'moved-project-'))

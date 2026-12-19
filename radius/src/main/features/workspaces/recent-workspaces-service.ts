@@ -1,6 +1,7 @@
 import {
   existsSync,
   readFileSync,
+  statSync,
 } from 'node:fs'
 import path from 'node:path'
 
@@ -317,6 +318,16 @@ function mergeArchivedWorkspaces(
     .sort((first, second) => second.archivedAt - first.archivedAt)
 }
 
+/** A saved entry whose folder is gone, or was replaced by a file, keeps its
+ * record; only the fact that it cannot be attached is reported. */
+function isDirectory(targetPath: string): boolean {
+  try {
+    return statSync(targetPath).isDirectory()
+  } catch {
+    return false
+  }
+}
+
 /** The saved entry stays; only the folder's absence is reported to the UI.
  * shortcut: worktree checkouts may legitimately not exist yet while they are
  * created, so only plain projects are flagged here; a chat in a worktree whose
@@ -325,7 +336,7 @@ function markMissingFolder(
   record: BrowserShellRecentWorkspaceRecord,
 ): BrowserShellRecentWorkspaceRecord {
   if (record.kind === 'worktree') return record
-  return existsSync(record.path) ? record : { ...record, missing: true }
+  return isDirectory(record.path) ? record : { ...record, missing: true }
 }
 
 function response(): BrowserShellRecentWorkspacesResponse {
