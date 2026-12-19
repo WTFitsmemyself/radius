@@ -17,6 +17,7 @@ import type {
   NewtabRecentProject,
 } from '@shared/internal-pages/newtab-commands'
 import { WorkspaceIcon } from '@renderer/features/workspaces/components/workspace-icon'
+import { recentProjectsStore } from '@renderer/features/tabs/state/recent-projects-store'
 import {
   filterRecentProjects,
   nextHighlightedIndex,
@@ -213,6 +214,12 @@ export function ProjectDropdown({
       dropdown: summarizeElement(dropdownRef.current),
     })
   }, [dropdownRef, highlightedIndex, isOpen, menuId, portalOwnerId, position, triggerRef])
+
+  // `missing` is derived from disk when the list is read, so a folder restored
+  // after its row was flagged otherwise stays unselectable until a restart.
+  React.useEffect(() => {
+    if (isOpen) recentProjectsStore.refresh()
+  }, [isOpen])
 
   React.useEffect(() => {
     if (!isOpen) return
