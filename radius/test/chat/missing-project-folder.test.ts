@@ -59,6 +59,8 @@ function startTurnWith(projectPath: string, requests: unknown[]) {
     Service: new () => { startTurn: (request: unknown, webContents: unknown) => Promise<{ ok: boolean, error?: string }> }
   }).Service(), {
     planContinuationRuntimeGate: { consume: (request: unknown) => ({ continuation: null, request }) },
+    // Admission reads the journal first: no receipt exists for a fresh send.
+    journal: { getTurnForRequest: () => undefined },
   })
   return instance.startTurn({
     requestId: 'request',
@@ -66,7 +68,7 @@ function startTurnWith(projectPath: string, requests: unknown[]) {
     sessionId: 'session',
     context: { identity: { projectPath, browserTabId: '1' }, runtime: { provider: 'pi', model: 'model' } },
     request: { messages: [] },
-  }, {})
+  }, { cwd: projectPath })
 }
 
 function temporaryFolder(prefix: string): string {
